@@ -438,12 +438,17 @@ jobs:
           # -d leaves the container running after run returns, under its own monitor; logs shows its output and
           # stop sends it SIGTERM, which it traps and exits 0 on. Its ID comes back through a pipe, as in $(...), which only
           # ends once every process holding the pipe closes it: the monitor must not keep a copy, as it did on Windows
-          # (#105). cat reads that pipe under a timeout, so a regression fails here in minutes (timeout exits 124)
-          # instead of hanging until GitHub cancels the job.
+          # (#105). After the ID, the next read must see end of file, not time out (read's status is then above 128),
+          # so a regression fails here in a minute instead of hanging until GitHub cancels the job. No `timeout`:
+          # macOS has none, and its /bin/bash is 3.2, hence a fixed descriptor.
           # shellcheck disable=SC2016 # expands in the guest's shell
-          id=$(timeout 300 cat < <("$hermit" run -d --name ticker --platform "$platform" debian.tar sh -c 'trap "exit 0" TERM; echo started; while true; do sleep 1; done' < /dev/null 2> ticker.err)) || {
-            echo "::error::run -d's output pipe stayed open after it returned (#105)"; cat ticker.err; exit 1
-          }
+          exec 9< <("$hermit" run -d --name ticker --platform "$platform" debian.tar sh -c 'trap "exit 0" TERM; echo started; while true; do sleep 1; done' < /dev/null 2> ticker.err)
+          id=""
+          IFS= read -r -t 600 -u 9 id || true
+          code=0
+          read -r -t 60 -u 9 _ || code=$?
+          exec 9<&-
+          [ "$code" -le 128 ] || { echo "::error::run -d's output pipe stayed open after it returned (#105)"; cat ticker.err; exit 1; }
           id=$(tr -d '\r\n' <<< "$id")
           [[ "$id" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::run -d printed '$id'"; exit 1; }
           "$hermit" ps | grep -q ' ticker$' || { echo "::error::ticker is not running"; "$hermit" ps -a; exit 1; }
