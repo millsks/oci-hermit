@@ -184,7 +184,8 @@ jobs:
           check=$(mktemp -d)
           name="oci-hermit-${{ needs.version.outputs.version }}-${{ matrix.host }}"
           if [ "$RUNNER_OS" = Windows ]; then
-            unzip -q "dist/$name.zip" -d "$check"
+            # Git Bash on the Windows runners no longer has unzip; the package environment's Python does.
+            pixi run -e package python -I -m zipfile -e "dist/$name.zip" "$check"
             exe=.exe
           else
             tar -xzf "dist/$name.tar.gz" -C "$check"

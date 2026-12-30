@@ -1,0 +1,16 @@
+[package]
+name = "hermit-win"
+description = "The few Win32 calls oci-hermit needs that stable Rust's std does not offer, behind safe functions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Empty on other hosts: everything in it is Windows-only.
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[lints]
+workspace = true
