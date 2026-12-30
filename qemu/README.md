@@ -36,10 +36,10 @@ keys, so the bundle is rebuilt.
 | Platform | Built on | Build dependencies from |
 | --- | --- | --- |
 | linux-64, linux-aarch64 | GitHub-hosted Ubuntu runners | conda-forge, via `pixi run -e qemu-build` |
-| osx-arm64, osx-64 | GitHub-hosted macOS runners | conda-forge, via `pixi run -e qemu-build` |
+| osx-arm64 | GitHub-hosted Apple silicon macOS runner | conda-forge, via `pixi run -e qemu-build` |
 | win-64 | GitHub-hosted Windows runner | MSYS2 UCRT64 (conda-forge has no libslirp for win-64, and QEMU does not build with MSVC), plus `qemu.qmp==0.0.6` from PyPI, which MSYS2 does not package |
 
-`.github/workflows/qemu.yml` builds all five, checks each with `oci-hermit machine info`, and uploads them as
+`.github/workflows/qemu.yml` builds all four, checks each with `oci-hermit machine info`, and uploads them as
 artifacts. Release packaging and signing come later (#39, #40, #41).
 
 ## Bundle layout

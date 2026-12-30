@@ -70,7 +70,7 @@ fallback: oci-hermit runs exactly that platform, or pulls it, or fails.
 ## What it costs
 
 Every guest is emulated, so neither platform runs at native speed. The difference between them depends on the
-host: on the hosts measured, an x86_64 guest boots more slowly than an aarch64 one, except on Intel Macs. See
+host: on the hosts measured, an x86_64 guest boots more slowly than an aarch64 one. See
 [Performance and limits](../performance.md).
 
 ## Test the platform you ship

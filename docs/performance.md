@@ -34,12 +34,10 @@ the run with the median total out of three:
 | GitHub `windows-latest` (Windows Server 2025, x64) | x86_64 | 0.52s | 2.80s | 0.16s | 0.04s | 3.54s |
 | GitHub `macos-latest` (macOS 26, Apple silicon) | aarch64 | 0.49s | 2.35s | 0.12s | 0.09s | 3.04s |
 | GitHub `macos-latest` (macOS 26, Apple silicon) | x86_64 | 0.50s | 2.93s | 0.14s | 0.03s | 3.61s |
-| GitHub `macos-15-intel` (macOS 15, Intel) | aarch64 | 0.96s | 4.91s | 0.24s | 0.06s | 6.17s |
-| GitHub `macos-15-intel` (macOS 15, Intel) | x86_64 | 0.61s | 3.32s | 0.19s | 0.04s | 4.17s |
 
 The CI rows come from the `hosts` job in `kernel.yml`, which records the same runs in every job summary. Hosted
 runners are small shared VMs, so they are slower and noisier than a laptop. An x86_64 guest boots more slowly than
-an aarch64 one on every host except the Intel Mac. More detail is in the
+an aarch64 one on every host. More detail is in the
 [design document](design.md#measured-start-times).
 
 A boot much slower than these on similar hardware often means security software is inspecting QEMU as it generates

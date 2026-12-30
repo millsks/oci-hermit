@@ -20,8 +20,8 @@ It installs no driver, service, kernel extension or network adapter, and changes
 
 ## What CI proves
 
-Every change runs the `hosts` job in `.github/workflows/kernel.yml` on five kinds of host (Windows x64, macOS on
-Apple silicon and Intel, Linux x64 and arm64), each with an x86_64 and an aarch64 guest. After the usual checks, each
+Every change runs the `hosts` job in `.github/workflows/kernel.yml` on four kinds of host (Windows x64, macOS on
+Apple silicon, Linux x64 and arm64), each with an x86_64 and an aarch64 guest. After the usual checks, each
 job:
 
 1. creates a new account with no admin rights:
