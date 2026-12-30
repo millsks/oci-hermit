@@ -33,6 +33,7 @@ no admin, no hypervisor and no WSL.
 | `crates/hermit-agent/seccomp` | Docker's default seccomp profile (moby/profiles `seccomp/v0.3.0`, Apache-2.0), vendored with its license and `SOURCES.json` (sha256); `init::seccomp_config` turns it into `linux.seccomp` as Docker does, by our capabilities and the guest arch. To update: replace `default.json`, its sha256 and version in `licenses/SOURCES.json` |
 | `crates/hermit-agent` | guest agent, PID 1 inside the sandbox VM; Linux only. `init.rs` is the testable logic behind a `System` trait (and the containers' OCI `config.json`), `linux.rs` the real calls (nix) |
 | `guest/crun/build.sh` | static crun (with json-c, libseccomp, libcap) per guest architecture, from pinned tarballs |
+| `crates/hermit-win` | Windows only: the few Win32 calls std lacks, behind safe functions; the one host-side crate with `unsafe` (each block `#[expect(unsafe_code, reason)]` with a `SAFETY:` note). Today: `stdio_not_inherited`, which `monitor::spawn` holds around the monitor's spawn (#105). Remove it once std stabilizes `inherit_handles` or the handle-list attribute |
 | `crates/hermit-proto` | control protocol shared by host and agent: newline-delimited JSON (max 64 KiB a line) over the virtio-serial port `org.oci-hermit.control`, which QEMU wires to its stdin/stdout; the `Framer` both sides use |
 | `docs/design.md` | architecture, networking, mounts, security model |
 | `packaging/` | release packaging: `licenses.py` (license files and source of everything bundled, called by `qemu/build.sh` and the guest steps), `package.py` (one host's folder and archive, with `hrmt` and THIRD-PARTY-LICENSES), `sources.py` (the GPL/LGPL source archive); used by `kernel.yml` and `release.yml` |
@@ -67,7 +68,9 @@ Everything runs through pixi.
   purpose.
 - QEMU is GPL-2.0: it ships as a separate helper process and is never linked into a crate. `deny.toml` keeps GPL
   crates out.
-- No `unsafe` in host-side crates (`unsafe_code = "deny"` in the workspace lints).
+- No `unsafe` in host-side crates (`unsafe_code = "deny"` in the workspace lints), except `crates/hermit-win`: Win32
+  calls std does not offer, each in a small function with `#[expect(unsafe_code, reason = ...)]` and a `SAFETY:`
+  comment. Add there only what std cannot do, and keep each block reviewable on sight.
 - QEMU's `-run-with exit-with-parent=on` exists only on POSIX hosts; passing `-run-with` on Windows stops QEMU from
   starting. Windows ties QEMU's lifetime to oci-hermit with a kill-on-close Job Object (`win32job`) instead.
 - The x86_64 guest needs an x86-64-v3 CPU model (`supervisor::X86_64_CPU`): the agent's static glibc uses AVX in
@@ -120,8 +123,10 @@ Everything runs through pixi.
   (`run`'s command is 0, and `process` is left out of messages about it, so 1.4 peers are unaffected); the agent
   runs it with `crun exec --process`, and `relay` routes its I/O to that client only, never to `container.log`.
   `exec -u` resolves against the image's `/etc/passwd` and `/etc/group`, which `run` saves in `launch.json`
-  (`users::Accounts`). On Windows, `$(oci-hermit run -d …)` hangs: the monitor inherits the shell's stdout pipe,
-  and stable Rust cannot stop that without `unsafe` (#105).
+  (`users::Accounts`). On Windows, std's `Command` passes a child every inheritable handle, so `monitor::spawn`
+  makes the CLI's stdio non-inheritable around the spawn (`hermit_win::stdio_not_inherited`); without it a `-d`
+  monitor kept the shell's stdout pipe and `$(oci-hermit run -d …)` never returned (#105). `kernel.yml`'s hosts job
+  checks this by reading `run -d`'s output under a timeout.
 - `run` sizes each sandbox from the container's limits (`main::sizing`, #24): a vCPU per CPU `--cpus` starts (1
   without it), and `-m` plus `GUEST_OVERHEAD_MIB` (128) plus twice an initramfs image; without `-m`, `memory_for`.
   The limits themselves go to the agent in `Run` (`hermit_proto::Limits`, 1.7; the host refuses an older agent when

@@ -877,6 +877,11 @@ pub fn spawn(exe: &Path, data_dir: &Path, id: &str, log: &Path) -> io::Result<Pr
     // on by going away.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    // std starts children with every inheritable handle of ours, not only the stdio given above, and ours include the
+    // shell's: a `-d` monitor would keep `$(oci-hermit run -d ...)`'s stdout pipe open, and the shell would wait on it
+    // for the container's whole life (#105). Not inheritable until both spawns below are done.
+    #[cfg(windows)]
+    let _not_inherited = hermit_win::stdio_not_inherited()?;
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
