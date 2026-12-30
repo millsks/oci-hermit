@@ -34,7 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GUEST_ARCHES = ("x86_64", "aarch64")
-WORKSPACE = {"oci-hermit", "hermit-agent", "hermit-proto"}
+WORKSPACE = {"oci-hermit", "hermit-agent", "hermit-proto", "hermit-win"}
 CRATE_LICENSE_FILES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE", "COPYRIGHT")
 AGENT_TARGET = "x86_64-unknown-linux-gnu"
 
