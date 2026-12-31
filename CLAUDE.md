@@ -58,6 +58,10 @@ Everything runs through pixi.
 - Feature branch and pull request for every change; work is not finished until the PR's checks pass.
 - Conventional commit messages (enforced by the commit-msg hook).
 - The `CI result` job is the single required check.
+- Releases: `tag-release.yml` (run by hand on `main`) runs `packaging/prepare_release.py` (version in `Cargo.toml`,
+  `Cargo.lock` and the docs' `version` lines; keeps a hand-written `CHANGELOG.md` section, else git-cliff writes one),
+  commits, and pushes the `vX.Y.Z` tag with the release App's token; the tag starts `release.yml`. Cloud sessions
+  cannot push tags, so ask the maintainer to run it.
 
 ## Off-limits and traps
 
