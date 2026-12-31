@@ -825,7 +825,7 @@ Print the version and the control protocol version the host speaks.
 
 ```console
 $ oci-hermit version
-oci-hermit 0.2.0 (control protocol 1.4)
+oci-hermit 0.3.0 (control protocol 1.8)
 ```
 
 ## Exit codes

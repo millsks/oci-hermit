@@ -93,7 +93,7 @@ same release from elsewhere, is refused. A missing guest for one architecture on
 
 ```console
 $ oci-hermit machine info
-oci-hermit 0.2.0 (control protocol 1.4)
+oci-hermit 0.3.0 (control protocol 1.8)
 host: macos/aarch64, so images default to linux/arm64
 ```
 

@@ -2,6 +2,51 @@
 
 Each release's downloads are on its [GitHub release page](https://github.com/millsks/oci-hermit/releases).
 
+## 0.3.0 (2026-12-30)
+
+Containers are now real: every command runs in a crun container inside the sandbox, under a monitor process of its
+own, so containers can run in the background and be managed like Docker's. The host and guest speak control
+protocol 1.8, and `oci-hermit` refuses a guest agent older than 1.4. Replace the whole `oci-hermit` folder; do not
+copy the new `oci-hermit` or `hrmt` over an older install. The image store from 0.2.0 keeps working.
+
+### Breaking changes
+
+- Intel Macs (`osx-64`) are no longer supported or released; macOS packages are for Apple silicon only. Apple stops
+  shipping macOS for Intel Macs after macOS 26 (#115)
+
+### Features
+
+- Every command runs in a crun container in the sandbox, with Docker's default namespaces, capabilities, masked
+  paths and devices (#103, #21)
+- Docker's default seccomp profile applies in every container (#108, #102)
+- The container state store: `run` records each container, `ps` lists them and `rm` removes them (#101, #20)
+- A monitor process per container, as Podman's `conmon`: `run -d` runs a container in the background, `logs [-f]`
+  shows its output, and `rm -f` stops and removes it (#104, #22)
+- `create`, `start` and `restart`: create a container without starting it, start it in the background or in the
+  foreground with `start -a`, and stop and start it again. Every start begins from the image; files that must last
+  between runs belong in bind mounts (#116, #77)
+- `exec` runs more commands in a running container, with `-i`, `-t`, `-u`, `-e` and `-w` (#106, #22)
+- `stop` sends the image's stop signal and kills after `-t`; `kill` sends any signal; Ctrl-C at a foreground `run`
+  reaches the container's command (#107, #25)
+- `--cpus` and `--memory` limit the container and size its sandbox to fit (#109, #24)
+- `wait` prints a container's exit code once it stops (#110, #78)
+- `attach` connects this terminal to a running container; Ctrl-P Ctrl-Q leaves it running (#111, #79)
+- `container prune` removes stopped containers, and `system df` counts them (#112, #82)
+- `cp` copies files between a running container and the host, refusing the same sensitive folders as bind mounts
+  (#113, #23)
+
+### Bug fixes
+
+- On Windows, `$(oci-hermit run -d ...)` returns once the container started instead of hanging for as long as it
+  runs: the container's monitor no longer keeps the shell's output pipe open (#114, #105)
+- Dependencies updated past new advisories in `serde_json` and `url` (#114)
+
+### Documentation
+
+- Releases start as pre-releases; Latest is the one tried on a managed Windows machine (#100)
+- The command-line reference covers `create`, `start`, `restart`, `exec`, `stop`, `kill`, `wait`, `attach`, `cp` and
+  `container prune`, and the Docker differences page says how containers and restarts differ
+
 ## 0.2.0 (2026-11-18)
 
 The host and guest now speak control protocol 1.3, and `oci-hermit` refuses an older guest agent. Replace the whole
