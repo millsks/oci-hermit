@@ -317,12 +317,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [win-64, osx-arm64, osx-64, linux-64, linux-aarch64]
+        host: [win-64, osx-arm64, linux-64, linux-aarch64]
         arch: [x86_64, aarch64]
         include:
           - { host: win-64, os: windows-latest }
           - { host: osx-arm64, os: macos-latest }
-          - { host: osx-64, os: macos-15-intel }
           - { host: linux-64, os: ubuntu-latest }
           - { host: linux-aarch64, os: ubuntu-24.04-arm }
     env:

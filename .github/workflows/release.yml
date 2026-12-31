@@ -119,7 +119,6 @@ jobs:
         include:
           - { host: win-64, os: windows-latest }
           - { host: osx-arm64, os: macos-latest }
-          - { host: osx-64, os: macos-15-intel }
           - { host: linux-64, os: ubuntu-latest }
           - { host: linux-aarch64, os: ubuntu-24.04-arm }
     steps:
@@ -281,7 +280,7 @@ jobs:
             echo "### Download"
             echo
             echo "One package per host, each with both guests, so any host runs amd64 and arm64 images:"
-            echo "\`win-64\` (.zip), \`osx-arm64\`, \`osx-64\`, \`linux-64\`, \`linux-aarch64\` (.tar.gz). Unpack it and run"
+            echo "\`win-64\` (.zip), \`osx-arm64\`, \`linux-64\`, \`linux-aarch64\` (.tar.gz). Unpack it and run"
             echo "\`oci-hermit\` (or \`hrmt\`) from the folder; see [Getting started](https://millsks.github.io/oci-hermit/getting-started/)."
             echo "Binaries are not signed yet (#39): Windows SmartScreen and macOS Gatekeeper warn on first start."
             echo

@@ -61,7 +61,7 @@ export OCI_HERMIT_DATA_DIR=$(mktemp -d)
 | Workflow | What it does |
 | --- | --- |
 | `ci.yml` | pre-commit, fmt, clippy and check; tests on Linux x64 and arm64, macOS and Windows; the coverage gate; `cargo deny`; the MSRV; the static agent for both architectures. `CI result` sums them up. |
-| `qemu.yml` | Builds the QEMU bundle for all five hosts and checks each with `machine info`. |
+| `qemu.yml` | Builds the QEMU bundle for all four hosts and checks each with `machine info`. |
 | `kernel.yml` | Builds and boot-tests both kernels, builds the agent, then on every kind of host boots both guests, runs a Debian image (output, exit code, stdin, a terminal), pulls and loads images, measures start times, runs as a standard user without admin rights, and packages the per-host folders that [Getting started](getting-started.md) downloads. |
 | `docs.yml` | Builds this site strictly on pull requests that touch it; publishes it to GitHub Pages from `main` (`dev`) and from releases. |
 

@@ -242,7 +242,7 @@ def build(args: argparse.Namespace) -> None:
 def main() -> None:
     """Parses the command line and builds the package."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--host", required=True, choices=["win-64", "osx-arm64", "osx-64", "linux-64", "linux-aarch64"])
+    parser.add_argument("--host", required=True, choices=["win-64", "osx-arm64", "linux-64", "linux-aarch64"])
     parser.add_argument("--version", required=True)
     parser.add_argument("--exe", required=True)
     parser.add_argument("--qemu", required=True)

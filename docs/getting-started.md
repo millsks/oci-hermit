@@ -28,9 +28,10 @@ silicon.
 | --- | --- |
 | Windows, x64 | `oci-hermit-<version>-win-64.zip` |
 | macOS, Apple silicon | `oci-hermit-<version>-osx-arm64.tar.gz` |
-| macOS, Intel | `oci-hermit-<version>-osx-64.tar.gz` |
 | Linux, x86-64 | `oci-hermit-<version>-linux-64.tar.gz` |
 | Linux, arm64 | `oci-hermit-<version>-linux-aarch64.tar.gz` |
+
+Intel Macs are not supported: Apple stops shipping macOS for them after macOS 26.
 
 Each release starts as a pre-release. Once it has been tried on a managed Windows machine on a private network, it
 becomes the **Latest** release; take that one unless you want to try the newest. The binaries are not signed yet
@@ -59,7 +60,7 @@ right-click the `.zip` and choose **Extract All**; on macOS, double-click the `.
 
 === "macOS"
 
-    Use `osx-arm64` on Apple silicon and `osx-64` on an Intel Mac:
+    Use `osx-arm64` (Apple silicon; Intel Macs are not supported):
 
     ```bash
     tag=$(gh release list -R millsks/oci-hermit -L 1 --json tagName -q '.[0].tagName')
@@ -373,7 +374,7 @@ keeps these for 14 days, and only signed-in GitHub users can download them. With
 
 ```bash
 run=$(gh run list -R millsks/oci-hermit -w kernel.yml -b main -s success -L 1 --json databaseId -q '.[0].databaseId')
-gh run download "$run" -R millsks/oci-hermit -n oci-hermit-osx-arm64   # or -win-64, -osx-64, -linux-64, -linux-aarch64
+gh run download "$run" -R millsks/oci-hermit -n oci-hermit-osx-arm64   # or -win-64, -linux-64, -linux-aarch64
 ```
 
 On Windows this leaves the `oci-hermit` folder; elsewhere it leaves `oci-hermit-<host>.tar.gz` to unpack. In a
