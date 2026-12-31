@@ -463,7 +463,18 @@ jobs:
           [ "$(echo piped | "$hermit" exec -i ticker cat | tr -d '\r')" = piped ]
           "$hermit" stop ticker
           "$hermit" ps -a | grep ' ticker$' | grep -q 'Exited (0)' || { "$hermit" ps -a; exit 1; }
+          # restart starts a stopped container again, from its image, in the background (#77).
+          [ "$("$hermit" restart ticker < /dev/null | tr -d '\r')" = ticker ] || { echo "::error::restart did not print ticker"; exit 1; }
+          "$hermit" ps | grep -q ' ticker$' || { echo "::error::ticker did not restart"; "$hermit" ps -a; exit 1; }
+          "$hermit" stop ticker
           "$hermit" rm ticker
+          # create records a container without booting it; start -a then runs it as run would.
+          created=$("$hermit" create --platform "$platform" debian.tar sh -c 'echo created; exit 4' < /dev/null | tr -d '\r\n')
+          "$hermit" ps -a | grep "^${created:0:12}" | grep -q Created || { echo "::error::create: $("$hermit" ps -a)"; exit 1; }
+          code=0; got=$("$hermit" start -a "$created" < /dev/null) || code=$?
+          [ "$code" = 4 ] || { echo "::error::start -a exited with $code, not 4"; exit 1; }
+          [ "$(tr -d '\r' <<< "$got")" = created ] || { echo "::error::start -a printed '$got'"; exit 1; }
+          "$hermit" rm "$created"
 
           {
             echo "## ${{ matrix.host }} host, ${{ matrix.arch }} guest"

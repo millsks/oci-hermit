@@ -14,6 +14,9 @@ the `qemu/` and `guest/` folders beside the real file.
 | Command | What it does |
 | --- | --- |
 | [`run`](#run) | Run a command from an image in a new sandbox |
+| [`create`](#create) | Create a container from an image without starting it |
+| [`start`](#start) | Start created or stopped containers |
+| [`restart`](#restart) | Stop containers and start them again |
 | [`exec`](#exec) | Run another command in a running container |
 | [`ps`](#ps) | List containers |
 | [`logs`](#logs) | Show a container's output |
@@ -132,6 +135,73 @@ Set `OCI_HERMIT_TIMINGS=1` to print how long each phase took, on stderr:
 ```console
 $ OCI_HERMIT_TIMINGS=1 oci-hermit run public.ecr.aws/docker/library/alpine:3.20 true
 timings: prepare 0.04s, boot 0.33s, command 0.01s, stop 0.02s, total 0.41s
+```
+
+## create
+
+Create a container from an image without starting it, and print its ID. It is listed as `Created` until
+[`start`](#start) runs it.
+
+```
+oci-hermit create [OPTIONS] <IMAGE> [COMMAND]...
+```
+
+It takes [`run`](#run)'s options, except `-d`: `start` decides whether it runs in the background. The image is pulled
+if it is not stored, and the user, limits and command are checked now, so a mistake shows here rather than at
+`start`.
+
+```console
+$ oci-hermit create --name job debian:bookworm-slim echo hello
+3f1c9a0d2b7e...
+```
+
+## start
+
+Start created or stopped containers. Without `-a`, each starts in the background and is printed as it was given,
+once its command started; exits 1 if any could not be started. A container that is already running is left as it
+is, and printed too.
+
+```
+oci-hermit start [-a] [-i] <CONTAINERS>...
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-a`, `--attach` | Run one container in the foreground, as [`run`](#run) does: its output here, and exit with its command's code. |
+| `-i`, `--interactive` | As `-a`, and pass this terminal's input on. The container must have been created with `-i`. |
+
+Every start begins from the image: the container's writable layer is a fresh, empty one in its new sandbox, so files
+the last run changed are gone. Keep what must last in a bind-mounted folder (`-v`, planned in #33). The same image
+is used again, found by its ID: from the store, or from the path the container was created with. An image that has
+since been removed or replaced is refused, never pulled.
+
+```console
+$ oci-hermit start -a job
+hello
+$ oci-hermit start web
+web
+```
+
+## restart
+
+Stop running containers as [`stop`](#stop) does, then start them again in the background, from their image, as
+[`start`](#start) does. Prints each one as it was given; exits 1 if any could not be restarted. A stopped container
+is just started.
+
+```
+oci-hermit restart [-t <SECONDS>] [-s <SIGNAL>] <CONTAINERS>...
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-t`, `--time <SECONDS>` | How long to wait for the command to end before killing it. Default 10. |
+| `-s`, `--signal <SIGNAL>` | The signal to send first, instead of the image's `StopSignal`. |
+
+A running container made with `--rm` is refused: it is removed when it stops, so there would be nothing to start.
+
+```console
+$ oci-hermit restart web
+web
 ```
 
 ## exec
@@ -765,8 +835,8 @@ oci-hermit 0.2.0 (control protocol 1.4)
 | 0 | Success. |
 | 1 | The command failed: a pull, load, image or container command (`logs`, `stop`, `kill`, `rm`) failed, `image exists` found nothing, `machine info` found no usable QEMU, `machine boot` did not boot. |
 | 2 | The command is not implemented yet, or the command line is wrong (clap's usage errors). |
-| 125 | `run`, `exec`: oci-hermit itself failed before or around the command. |
-| other | `run`, `exec`: the command's own exit code. |
+| 125 | `run`, `create`, `exec`: oci-hermit itself failed before or around the command. |
+| other | `run`, `exec`, `start -a`: the command's own exit code. |
 
 ## Planned commands
 
@@ -789,7 +859,6 @@ Not in the command line yet, and planned:
 
 | Command | Issue |
 | --- | --- |
-| `create`, `start`, `restart` | #77 |
 | `top`, `stats` | #80 |
 | `diff`, `export` | #81 |
 | `healthcheck run` | #83 |

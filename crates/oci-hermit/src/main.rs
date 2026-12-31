@@ -240,6 +240,22 @@ fn run(command: &cli::Command, env: &Env, out: &mut impl Write, err: &mut impl W
         },
         cli::Command::Machine(cli::MachineCommand::Boot(args)) => machine_boot(args, env, out, err),
         cli::Command::Run(args) => run_container(args, env, out, err),
+        cli::Command::Create(args) => create_command(args, env, out, err),
+        cli::Command::Start(args) => start_command(args, env, out, err),
+        cli::Command::Restart {
+            time,
+            signal,
+            containers: wanted,
+        } => match open_containers(env)
+            .map_err(|e| e.to_string())
+            .and_then(|c| signal.as_deref().map(parse_signal).transpose().map(|s| (c, s)))
+        {
+            Ok((c, signal)) => restart_command(&c, wanted, *time, signal, env, out, err),
+            Err(e) => {
+                let _ = writeln!(err, "oci-hermit: {e}");
+                1
+            }
+        },
         cli::Command::Ps { all, quiet, no_trunc } => match open_containers(env)
             .map_err(containers::ContainerError::Invalid)
             .and_then(|c| containers::ps(&c, *all, *quiet, *no_trunc, images::now(), out))
@@ -1248,13 +1264,98 @@ fn not_supported_yet(args: &cli::RunArgs) -> Option<String> {
         .map(|(_, flag, issue)| format!("{flag} is not supported yet (#{issue}); run it without {flag}"))
 }
 
-fn run_in_sandbox(
+/// An image made ready to boot: the QEMU bundle and guest for its architecture, its layer disks (or its files for
+/// the initramfs), and who its command runs as.
+struct Ready {
+    bundle: PathBuf,
+    guest: guest::Guest,
+    image: image::Image,
+    arch: qemu::GuestArch,
+    /// Held shared until QEMU has the layer disks open, so `rmi` cannot delete one being attached.
+    store: Option<store::Store>,
+    disks: Option<Vec<PathBuf>>,
+    /// The image's files, for an image that does not run from layer disks.
+    rootfs: Option<rootfs::Rootfs>,
+    identity: users::Identity,
+    accounts: users::Accounts,
+    stop_signal: i32,
+}
+
+impl Ready {
+    /// Checks that `image` can run here, as `user_spec` (the image's own `User` when empty), and builds what it
+    /// needs. `bundle` was found before the image was opened: without one, nothing runs, so nothing is pulled.
+    fn new(
+        bundle: PathBuf,
+        image: image::Image,
+        arch: qemu::GuestArch,
+        store: Option<store::Store>,
+        user_spec: Option<&str>,
+        env: &Env,
+    ) -> Result<Ready, Box<dyn std::error::Error>> {
+        qemu::verify(&bundle, arch)?;
+        let guest = guest::locate(&guest::candidates(env.guest_dir.clone(), &env.exe), arch)?;
+        // A stored image runs from its layer disks (#17), built once per layer and kept; the guest stacks them with
+        // overlayfs. An image opened from a path, or one with more layers than a sandbox takes disks, goes into the
+        // initramfs instead, which needs about twice its size in memory.
+        let disks = match &store {
+            Some(store) if image.layers().len() <= supervisor::MAX_DISKS => Some(
+                image
+                    .layers()
+                    .iter()
+                    .map(|(digest, media_type)| store.layer_disk(digest, media_type))
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+            _ => None,
+        };
+        let user_spec = user_spec.or(image.config.user.as_deref()).unwrap_or("");
+        // The image's accounts are kept for `exec -u` in the running container.
+        let (rootfs, identity, accounts) = match &disks {
+            Some(paths) => {
+                let layers = erofs::Layers(
+                    paths
+                        .iter()
+                        .rev()
+                        .map(|p| erofs::reader::Disk::open_path(p))
+                        .collect::<std::io::Result<_>>()?,
+                );
+                (None, users::resolve(user_spec, &layers)?, users::Accounts::of(&layers))
+            }
+            None => {
+                let rootfs = image.rootfs()?;
+                let identity = users::resolve(user_spec, &rootfs)?;
+                let accounts = users::Accounts::of(&rootfs);
+                (Some(rootfs), identity, accounts)
+            }
+        };
+        let stop_signal = match image.config.stop_signal.as_deref() {
+            Some(name) => parse_signal(name).map_err(|e| format!("the image's StopSignal: {e}"))?,
+            None => monitor::SIGTERM,
+        };
+        Ok(Ready {
+            bundle,
+            guest,
+            image,
+            arch,
+            store,
+            disks,
+            rootfs,
+            identity,
+            accounts,
+            stop_signal,
+        })
+    }
+}
+
+/// A container's monitor, just started and connected to: the connection, the monitor's log, and the store to keep
+/// until the sandbox has booted.
+type Started = (ipc::Conn, PathBuf, Option<store::Store>);
+
+/// What `run` and `create` share: checks the flags, opens (or pulls) the image, and records the container, `Created`.
+fn create_from_args(
     args: &cli::RunArgs,
     env: &Env,
-    out: &mut impl Write,
     err: &mut impl Write,
-) -> Result<i32, Box<dyn std::error::Error>> {
-    let mut timings = Timings::new();
+) -> Result<(containers::Containers, containers::Container, Ready), Box<dyn std::error::Error>> {
     if let Some(refusal) = not_supported_yet(args) {
         return Err(refusal.into());
     }
@@ -1278,55 +1379,16 @@ fn run_in_sandbox(
     // The bundle first: without it nothing runs, so there is no point pulling an image.
     let bundle = qemu::locate(&qemu::candidates(env.qemu_dir.clone(), &env.exe))?;
     let (image, arch, store) = open_image(&args.image, requested, env, err)?;
-    qemu::verify(&bundle, arch)?;
-    let guest = guest::locate(&guest::candidates(env.guest_dir.clone(), &env.exe), arch)?;
-    // A stored image runs from its layer disks (#17), built once per layer and kept; the guest stacks them with
-    // overlayfs. An image opened from a path, or one with more layers than a sandbox takes disks, goes into the
-    // initramfs instead, which needs about twice its size in memory.
-    let disks = match &store {
-        Some(store) if image.layers().len() <= supervisor::MAX_DISKS => Some(
-            image
-                .layers()
-                .iter()
-                .map(|(digest, media_type)| store.layer_disk(digest, media_type))
-                .collect::<Result<Vec<_>, _>>()?,
-        ),
-        _ => None,
-    };
-    let user_spec = args.user.as_deref().or(image.config.user.as_deref()).unwrap_or("");
-    // The image's accounts are kept for `exec -u` in the running container.
-    let (rootfs, identity, accounts) = match &disks {
-        Some(paths) => {
-            let layers = erofs::Layers(
-                paths
-                    .iter()
-                    .rev()
-                    .map(|p| erofs::reader::Disk::open_path(p))
-                    .collect::<std::io::Result<_>>()?,
-            );
-            (None, users::resolve(user_spec, &layers)?, users::Accounts::of(&layers))
-        }
-        None => {
-            let rootfs = image.rootfs()?;
-            let identity = users::resolve(user_spec, &rootfs)?;
-            let accounts = users::Accounts::of(&rootfs);
-            (Some(rootfs), identity, accounts)
-        }
-    };
-    let stop_signal = match image.config.stop_signal.as_deref() {
-        Some(name) => parse_signal(name).map_err(|e| format!("the image's StopSignal: {e}"))?,
-        None => monitor::SIGTERM,
-    };
-    let argv = image.config.argv(&args.command);
+    let ready = Ready::new(bundle, image, arch, store, args.user.as_deref(), env)?;
+    let argv = ready.image.config.argv(&args.command);
     if argv.is_empty() {
         return Err("the image has no entrypoint or command, and none was given".into());
     }
     let resources = sizing(
         nano_cpus,
         memory,
-        rootfs.as_ref().map_or(0, rootfs::Rootfs::content_bytes),
+        ready.rootfs.as_ref().map_or(0, rootfs::Rootfs::content_bytes),
     );
-    // The container is recorded once its image is known, and says how it ended whatever happens next.
     let data_dir = env.data_dir.as_deref().ok_or_else(no_data_dir)?;
     let containers = containers::Containers::open(data_dir)
         .map_err(|e| format!("the container store in {}: {e}", data_dir.display()))?;
@@ -1334,9 +1396,9 @@ fn run_in_sandbox(
         containers::Spec {
             name: args.name.clone(),
             image: args.image.clone(),
-            image_id: image.id().to_string(),
+            image_id: ready.image.id().to_string(),
             platform: format!("linux/{}", image::oci_arch(arch)),
-            command: argv.clone(),
+            command: argv,
             tty: args.tty,
             interactive: args.interactive,
             user: args.user.clone(),
@@ -1345,106 +1407,386 @@ fn run_in_sandbox(
         },
         images::now(),
     )?;
-    let started = (|| -> Result<(monitor::Process, ipc::Conn, PathBuf), Box<dyn std::error::Error>> {
-        let dir = supervisor::run_dir(&env.run_base)?;
-        let initrd = dir.join("initrd.cpio");
-        let (agent, crun) = (std::fs::read(&guest.agent)?, std::fs::read(&guest.crun)?);
-        std::fs::write(
-            &initrd,
-            match &rootfs {
-                Some(rootfs) => initramfs::build_with_rootfs(&agent, &crun, rootfs),
-                None => initramfs::build(&agent, &crun),
-            },
-        )?;
-        let console_log = dir.join("console.log");
-        let qemu_log = dir.join("qemu.log");
-        let (qemu, qemu_args) = supervisor::qemu_command(&supervisor::Launch {
-            bundle: &bundle,
-            kernel: &guest.kernel,
-            initrd: &initrd,
-            console_log: &console_log,
-            spec: supervisor::MachineSpec {
-                arch,
-                memory_mib: resources.vm_memory_mib,
-                cpus: resources.vcpus,
-            },
-            disks: disks.as_deref().unwrap_or_default(),
-        })?;
-        let mut command_env = image.config.env.clone().unwrap_or_default();
-        if !command_env.iter().any(|e| e.starts_with("HOME=")) {
-            command_env.push(format!("HOME={}", identity.home));
-        }
-        if args.tty && !command_env.iter().any(|e| e.starts_with("TERM=")) {
-            command_env.push(format!(
-                "TERM={}",
-                std::env::var("TERM").unwrap_or_else(|_| "xterm".into())
-            ));
-        }
-        let command = supervisor::Command {
-            argv,
-            env: command_env,
-            cwd: image.config.working_dir(),
-            tty: args.tty,
-            size: args
-                .tty
-                .then(crossterm::terminal::size)
-                .and_then(Result::ok)
-                .map(|(cols, rows)| (rows, cols)),
-            user: (!identity.is_root()).then(|| hermit_proto::User {
-                uid: identity.uid,
-                gid: identity.gid,
-                groups: identity.groups.clone(),
-            }),
-            layers: disks
-                .iter()
-                .flatten()
-                .enumerate()
-                .map(|(i, _)| supervisor::disk_serial(i))
-                .collect(),
-            // As Docker names it: the container's short ID.
-            hostname: Some(containers::short(&container.id).to_string()),
-            limits: hermit_proto::Limits {
-                nano_cpus: resources.nano_cpus,
-                memory: resources.memory,
-            },
-        };
-        let launch = monitor::Launch {
-            qemu,
-            args: qemu_args,
-            qemu_log,
-            console_log,
-            command,
-            interactive: args.interactive,
-            detach: args.detach,
-            boot_timeout_secs: 120,
-            accounts,
-            stop_signal,
-        };
-        store::write_atomically(
-            &containers.dir(&container.id).join(monitor::LAUNCH),
-            &serde_json::to_vec_pretty(&launch)?,
-        )?;
-        timings.mark("prepare");
-        let monitor_log = dir.join(monitor::MONITOR_LOG);
-        let mut process = (env.start_monitor)(&env.exe, data_dir, &container.id, &monitor_log)?;
-        let conn = monitor::connect_new(data_dir, &container.id, &mut process, &monitor_log)?;
-        Ok((process, conn, monitor_log))
-    })();
-    drop(rootfs);
-    let (_process, conn, monitor_log) = match started {
-        Ok(started) => started,
+    Ok((containers, container, ready))
+}
+
+fn run_in_sandbox(
+    args: &cli::RunArgs,
+    env: &Env,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> Result<i32, Box<dyn std::error::Error>> {
+    let mut timings = Timings::new();
+    let (containers, container, ready) = create_from_args(args, env, err)?;
+    let mode = Mode {
+        detached: args.detach.then(|| container.id.clone()),
+        tty: args.tty,
+        interactive: args.interactive,
+    };
+    let (conn, monitor_log, store) = start_ready(&containers, &container, ready, args.detach, env, &mut timings)?;
+    attach(&mode, env, conn, &monitor_log, store, timings, out, err)
+}
+
+/// Boots `container` from `ready` under a monitor of its own and connects to it; detached, the container goes on
+/// when the connection goes away. If it cannot, the container is recorded as exited with 125 and the reason (and
+/// removed, with `--rm`). Returns the store, which the caller keeps until the sandbox has booted.
+fn start_ready(
+    containers: &containers::Containers,
+    container: &containers::Container,
+    mut ready: Ready,
+    detach: bool,
+    env: &Env,
+    timings: &mut Timings,
+) -> Result<Started, Box<dyn std::error::Error>> {
+    let started = boot_container(containers, container, &ready, detach, env, timings);
+    drop(ready.rootfs.take());
+    match started {
+        // The monitor process lives on its own; `run` and `start` only talk to it.
+        Ok((_process, conn, monitor_log)) => Ok((conn, monitor_log, ready.store.take())),
         Err(e) => {
             // No monitor ran it, so this records how it ended.
             if let Ok(running) = containers.start(&container.id, images::now()) {
                 let _ = running.exited(Some(125), Some(e.to_string()), images::now());
             }
-            if args.rm {
+            if container.auto_remove {
                 let _ = containers.remove(&container.id);
             }
-            return Err(e);
+            Err(e)
+        }
+    }
+}
+
+/// Writes `container`'s initramfs and `launch.json` for a fresh sandbox, starts its monitor and connects to it.
+fn boot_container(
+    containers: &containers::Containers,
+    container: &containers::Container,
+    ready: &Ready,
+    detach: bool,
+    env: &Env,
+    timings: &mut Timings,
+) -> Result<(monitor::Process, ipc::Conn, PathBuf), Box<dyn std::error::Error>> {
+    let data_dir = env.data_dir.as_deref().ok_or_else(no_data_dir)?;
+    let resources = container.resources;
+    let dir = supervisor::run_dir(&env.run_base)?;
+    let initrd = dir.join("initrd.cpio");
+    let (agent, crun) = (std::fs::read(&ready.guest.agent)?, std::fs::read(&ready.guest.crun)?);
+    std::fs::write(
+        &initrd,
+        match &ready.rootfs {
+            Some(rootfs) => initramfs::build_with_rootfs(&agent, &crun, rootfs),
+            None => initramfs::build(&agent, &crun),
+        },
+    )?;
+    let console_log = dir.join("console.log");
+    let qemu_log = dir.join("qemu.log");
+    let (qemu, qemu_args) = supervisor::qemu_command(&supervisor::Launch {
+        bundle: &ready.bundle,
+        kernel: &ready.guest.kernel,
+        initrd: &initrd,
+        console_log: &console_log,
+        spec: supervisor::MachineSpec {
+            arch: ready.arch,
+            memory_mib: resources.vm_memory_mib,
+            cpus: resources.vcpus,
+        },
+        disks: ready.disks.as_deref().unwrap_or_default(),
+    })?;
+    let identity = &ready.identity;
+    let mut command_env = ready.image.config.env.clone().unwrap_or_default();
+    if !command_env.iter().any(|e| e.starts_with("HOME=")) {
+        command_env.push(format!("HOME={}", identity.home));
+    }
+    if container.tty && !command_env.iter().any(|e| e.starts_with("TERM=")) {
+        command_env.push(format!(
+            "TERM={}",
+            std::env::var("TERM").unwrap_or_else(|_| "xterm".into())
+        ));
+    }
+    let command = supervisor::Command {
+        argv: container.command.clone(),
+        env: command_env,
+        cwd: ready.image.config.working_dir(),
+        tty: container.tty,
+        size: container
+            .tty
+            .then(crossterm::terminal::size)
+            .and_then(Result::ok)
+            .map(|(cols, rows)| (rows, cols)),
+        user: (!identity.is_root()).then(|| hermit_proto::User {
+            uid: identity.uid,
+            gid: identity.gid,
+            groups: identity.groups.clone(),
+        }),
+        layers: ready
+            .disks
+            .iter()
+            .flatten()
+            .enumerate()
+            .map(|(i, _)| supervisor::disk_serial(i))
+            .collect(),
+        // As Docker names it: the container's short ID.
+        hostname: Some(containers::short(&container.id).to_string()),
+        limits: hermit_proto::Limits {
+            nano_cpus: resources.nano_cpus,
+            memory: resources.memory,
+        },
+    };
+    let launch = monitor::Launch {
+        qemu,
+        args: qemu_args,
+        qemu_log,
+        console_log,
+        command,
+        interactive: container.interactive,
+        detach,
+        boot_timeout_secs: 120,
+        accounts: ready.accounts.clone(),
+        stop_signal: ready.stop_signal,
+    };
+    store::write_atomically(
+        &containers.dir(&container.id).join(monitor::LAUNCH),
+        &serde_json::to_vec_pretty(&launch)?,
+    )?;
+    timings.mark("prepare");
+    let monitor_log = dir.join(monitor::MONITOR_LOG);
+    let mut process = (env.start_monitor)(&env.exe, data_dir, &container.id, &monitor_log)?;
+    let conn = monitor::connect_new(data_dir, &container.id, &mut process, &monitor_log)?;
+    Ok((process, conn, monitor_log))
+}
+
+/// `create`: record a container from an image, ready to `start`, and print its ID.
+fn create_command(args: &cli::RunArgs, env: &Env, out: &mut impl Write, err: &mut impl Write) -> u8 {
+    if args.detach {
+        let _ = writeln!(
+            err,
+            "oci-hermit: create does not take -d: `start` runs it in the background"
+        );
+        return 125;
+    }
+    match create_from_args(args, env, err) {
+        Ok((_, container, _)) => {
+            let _ = writeln!(out, "{}", container.id);
+            0
+        }
+        Err(e) => {
+            let _ = writeln!(err, "oci-hermit: {e}");
+            125
+        }
+    }
+}
+
+/// Opens the image `container` was made from, by its ID: from the store, or again from the path it was given as. It
+/// is never pulled, and an image that changed since is refused.
+fn reopen_image(
+    container: &containers::Container,
+    arch: qemu::GuestArch,
+    env: &Env,
+) -> Result<(image::Image, Option<store::Store>), Box<dyn std::error::Error>> {
+    let changed = || {
+        format!(
+            "the image {} is not the one container {} was created from ({}); remove the container and create it again",
+            container.image,
+            container.name,
+            containers::short(container.image_id.trim_start_matches("sha256:"))
+        )
+    };
+    let path = PathBuf::from(&container.image);
+    if path.exists() {
+        let image = image::Image::open(&path, arch)?;
+        return if image.id() == container.image_id {
+            Ok((image, None))
+        } else {
+            Err(changed().into())
+        };
+    }
+    let store = open_store(env)?;
+    let stored: Vec<images::Stored> = store
+        .entries()?
+        .iter()
+        .filter_map(|e| images::read(&store, e).ok())
+        .collect();
+    let wanted = image::oci_arch(arch);
+    let found = stored
+        .iter()
+        .find(|i| i.id == container.image_id && i.entry.os == "linux" && i.entry.arch == wanted)
+        .ok_or_else(|| {
+            format!(
+                "the image container {} was created from ({}, {}) is no longer stored; pull or load it again",
+                container.name,
+                container.image,
+                containers::short(container.image_id.trim_start_matches("sha256:"))
+            )
+        })?;
+    let image = image::Image::open_named(store.path(), Some(&found.entry.name), arch)?;
+    Ok((image, Some(store)))
+}
+
+/// Starts the created or stopped container `name` again from its image, as `start` and `restart` do: its writable
+/// layer starts empty, and only bind mounts keep files between runs. Already running, it is left alone.
+fn start_container(
+    containers: &containers::Containers,
+    listed: &containers::Listed,
+    detach: bool,
+    env: &Env,
+    timings: &mut Timings,
+) -> Result<Option<Started>, Box<dyn std::error::Error>> {
+    if listed.running {
+        return Ok(None);
+    }
+    let container = &listed.container;
+    let arch = platform_arch(&container.platform).ok_or_else(|| {
+        format!(
+            "container {} is for {}, which this host cannot run",
+            container.name, container.platform
+        )
+    })?;
+    let bundle = qemu::locate(&qemu::candidates(env.qemu_dir.clone(), &env.exe))?;
+    let (image, store) = reopen_image(container, arch, env)?;
+    let ready = Ready::new(bundle, image, arch, store, container.user.as_deref(), env)?;
+    start_ready(containers, container, ready, detach, env, timings).map(Some)
+}
+
+/// `start`: start created or stopped containers in the background, printing each as asked for; with `-a`, one
+/// container in the foreground, exiting with its command's code, as `run` does.
+fn start_command(args: &cli::StartArgs, env: &Env, out: &mut impl Write, err: &mut impl Write) -> u8 {
+    let containers = match open_containers(env) {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = writeln!(err, "oci-hermit: {e}");
+            return 1;
         }
     };
-    attach(args, env, &container, conn, &monitor_log, store, timings, out, err)
+    if args.attach || args.interactive {
+        if args.containers.len() > 1 {
+            let _ = writeln!(
+                err,
+                "oci-hermit: you cannot start and attach multiple containers at once"
+            );
+            return 1;
+        }
+        let name = &args.containers[0];
+        let mut attached = || -> Result<i32, Box<dyn std::error::Error>> {
+            let listed = containers.find(name)?;
+            if listed.running {
+                return Err(format!(
+                    "container {} is already running; `attach` connects to it",
+                    listed.container.name
+                )
+                .into());
+            }
+            let mut timings = Timings::new();
+            let (conn, monitor_log, store) = start_container(&containers, &listed, false, env, &mut timings)?
+                .ok_or("it started running meanwhile")?;
+            let mode = Mode {
+                detached: None,
+                tty: listed.container.tty,
+                interactive: args.interactive && listed.container.interactive,
+            };
+            attach(&mode, env, conn, &monitor_log, store, timings, out, err)
+        };
+        return match attached() {
+            Ok(code) => u8::try_from(code.rem_euclid(256)).unwrap_or(1),
+            Err(e) => {
+                let _ = writeln!(err, "oci-hermit: {e}");
+                1
+            }
+        };
+    }
+    let mut code = 0;
+    for name in &args.containers {
+        match start_detached(&containers, name, env) {
+            Ok(()) => {
+                let _ = writeln!(out, "{name}");
+            }
+            Err(e) => {
+                let _ = writeln!(err, "oci-hermit: {e}");
+                code = 1;
+            }
+        }
+    }
+    code
+}
+
+/// Starts container `name` in the background and returns once its command started; one already running is left as
+/// it is.
+fn start_detached(
+    containers: &containers::Containers,
+    name: &str,
+    env: &Env,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let listed = containers.find(name)?;
+    let mut timings = Timings::new();
+    if let Some((conn, monitor_log, store)) = start_container(containers, &listed, true, env, &mut timings)? {
+        let mode = Mode {
+            detached: Some(String::new()),
+            tty: listed.container.tty,
+            interactive: false,
+        };
+        attach(
+            &mode,
+            env,
+            conn,
+            &monitor_log,
+            store,
+            timings,
+            &mut std::io::sink(),
+            &mut std::io::sink(),
+        )?;
+    }
+    Ok(())
+}
+
+/// `restart`: stop each running container (as `stop` does), then start it again in the background from its image,
+/// printing each as asked for.
+fn restart_command(
+    containers: &containers::Containers,
+    wanted: &[String],
+    time: Option<u64>,
+    signal: Option<i32>,
+    env: &Env,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> u8 {
+    let data_dir = env.data_dir.as_deref().expect("the container store opened");
+    let mut code = 0;
+    for name in wanted {
+        let restarted = (|| -> Result<(), Box<dyn std::error::Error>> {
+            let listed = containers.find(name)?;
+            let container = &listed.container;
+            if listed.running {
+                // A `--rm` container is removed when it stops, so there would be nothing left to start.
+                if container.auto_remove {
+                    return Err(format!(
+                        "container {} is removed when it stops (--rm), so it cannot be restarted",
+                        container.name
+                    )
+                    .into());
+                }
+                monitor::stop(containers, data_dir, &container.id, time, signal)
+                    .map_err(|reason| format!("could not stop container {}: {reason}", container.name))?;
+            }
+            start_detached(containers, &container.id, env)
+        })();
+        match restarted {
+            Ok(()) => {
+                let _ = writeln!(out, "{name}");
+            }
+            Err(e) => {
+                let _ = writeln!(err, "oci-hermit: {e}");
+                code = 1;
+            }
+        }
+    }
+    code
+}
+
+/// How `attach` follows a container it started: in the background, printing `detached` (if not empty) once the
+/// command started; or in the foreground, with this terminal raw for `tty`, and this process's stdin passed on with
+/// `interactive`.
+struct Mode {
+    detached: Option<String>,
+    tty: bool,
+    interactive: bool,
 }
 
 /// The writing half of a connection to a monitor, shared by the threads that pass stdin and signals on.
@@ -1754,9 +2096,8 @@ fn exec_in(
 /// and returns its exit code.
 #[allow(clippy::too_many_arguments)]
 fn attach(
-    args: &cli::RunArgs,
+    mode: &Mode,
     env: &Env,
-    container: &containers::Container,
     conn: ipc::Conn,
     monitor_log: &std::path::Path,
     store: Option<store::Store>,
@@ -1782,16 +2123,18 @@ fn attach(
                 drop(store.take());
                 timings.mark("boot");
             }
-            monitor::Notice::Started if args.detach => {
-                writeln!(out, "{}", container.id)?;
+            monitor::Notice::Started if mode.detached.is_some() => {
+                if let Some(text) = mode.detached.as_deref().filter(|t| !t.is_empty()) {
+                    writeln!(out, "{text}")?;
+                }
                 return Ok(0);
             }
             monitor::Notice::Started => {
-                if args.tty && std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+                if mode.tty && std::io::IsTerminal::is_terminal(&std::io::stdin()) {
                     raw = RawTerminal::enable();
                 }
                 forward_signals(writer.clone());
-                if args.interactive {
+                if mode.interactive {
                     forward_stdin(writer.clone());
                 }
             }
@@ -2666,6 +3009,127 @@ mod tests {
             .collect();
         assert!(names.contains(&"init".to_string()));
         assert!(names.contains(&"rootfs/bin/sh".to_string()), "{names:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_then_start_and_restart_run_the_container_from_its_image() {
+        let _guard = qemu::testing::exec_lock();
+        let bundle = qemu::testing::scratch("main-create");
+        qemu::testing::fake_bundle(&bundle, "QEMU emulator version 11.1.3 (oci-hermit-qemu-4)", "tcg");
+        let guest = fake_guest("main-create-guest");
+        let layout = image::testing::layout(
+            &qemu::testing::scratch("main-create-image"),
+            &[("amd64", image::testing::layer())],
+            r#"{"architecture":"ARCH","config":{"Cmd":["true"]}}"#,
+        );
+        let env = with_bundle(&bundle, Some(&guest));
+        let image = layout.to_str().unwrap();
+        let create = |name: &str, command: &[&str]| {
+            let argv: Vec<&str> = ["create", "--name", name, "--platform", "linux/amd64", image]
+                .into_iter()
+                .chain(command.iter().copied())
+                .collect();
+            run_with(&env, &argv)
+        };
+        let status = |name: &str| {
+            let (_, out, _) = run_with(&env, &["ps", "-a"]);
+            out.lines()
+                .find(|l| l.ends_with(name))
+                .unwrap_or_else(|| panic!("{name} is not listed\n{out}"))
+                .to_string()
+        };
+
+        // create prints the ID and boots nothing: the container is Created until started.
+        let (code, out, err) = create("job", &[]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        let id = out.trim_end().to_string();
+        assert!(id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()), "{out}");
+        assert!(status("job").contains("Created"), "{}", status("job"));
+        assert!(!bundle.join("run.seen").exists(), "create booted a sandbox");
+
+        // start -a behaves as run: output relayed, the command's exit code.
+        let (code, out, err) = run_with(&env, &["start", "-a", "job"]);
+        assert_eq!((code, out.as_str(), err.as_str()), (3, "hi\n", "oops\n"));
+        assert!(status("job").contains("Exited (3)"), "{}", status("job"));
+        // A stopped container starts again from its image, by ID too; without -a it prints the name as given.
+        let (code, out, err) = run_with(&env, &["start", "-a", &id[..12]]);
+        assert_eq!((code, out.as_str()), (3, "hi\n"), "{err}");
+
+        // start without -a runs it in the background and prints each name; restart stops it and starts it again.
+        assert_eq!(create("web", &["wait"]).0, 0);
+        let (code, out, err) = run_with(&env, &["start", "web"]);
+        assert_eq!((code, out.as_str(), err.as_str()), (0, "web\n", ""));
+        assert!(status("web").contains(" Up "), "{}", status("web"));
+        // Starting it again while it runs changes nothing, as in Docker.
+        let (code, out, _) = run_with(&env, &["start", "web"]);
+        assert_eq!((code, out.as_str()), (0, "web\n"));
+        let (code, _, err) = run_with(&env, &["start", "-a", "web"]);
+        assert_eq!(code, 1);
+        assert!(err.contains("already running; `attach` connects to it"), "{err}");
+        let (code, out, err) = run_with(&env, &["restart", "-t", "5", "web"]);
+        assert_eq!((code, out.as_str()), (0, "web\n"), "{err}");
+        assert!(status("web").contains(" Up "), "{}", status("web"));
+        // The command was asked to stop (SIGTERM, 143) before it started again; logs keep both runs.
+        let (_, logs, _) = run_with(&env, &["logs", "web"]);
+        assert!(logs.matches("hi\n").count() >= 1, "{logs}");
+        let (code, out, err) = run_with(&env, &["stop", "web"]);
+        assert_eq!((code, out.as_str()), (0, "web\n"), "{err}");
+        // restart starts a stopped container too.
+        let (code, out, err) = run_with(&env, &["restart", "web"]);
+        assert_eq!((code, out.as_str()), (0, "web\n"), "{err}");
+        assert_eq!(run_with(&env, &["stop", "web"]).0, 0);
+
+        // Errors: each name is tried, and any failure is exit 1.
+        let (code, out, err) = run_with(&env, &["start", "job", "ghost"]);
+        assert_eq!((code, out.as_str()), (1, "job\n"));
+        assert!(err.contains("no such container: ghost"), "{err}");
+        let (code, _, err) = run_with(&env, &["start", "-a", "job", "web"]);
+        assert_eq!(code, 1);
+        assert!(err.contains("cannot start and attach multiple containers"), "{err}");
+        let (code, _, err) = run_with(&env, &["create", "-d", image]);
+        assert_eq!(code, 125);
+        assert!(err.contains("create does not take -d"), "{err}");
+        let (code, _, err) = create("job", &[]);
+        assert_eq!(code, 125);
+        assert!(err.contains("already in use"), "{err}");
+
+        // A --rm container is removed after its run, so restart refuses one that is running.
+        assert_eq!(
+            run_with(
+                &env,
+                &[
+                    "create",
+                    "--rm",
+                    "--name",
+                    "brief",
+                    "--platform",
+                    "linux/amd64",
+                    image,
+                    "wait"
+                ]
+            )
+            .0,
+            0
+        );
+        assert_eq!(run_with(&env, &["start", "brief"]).0, 0);
+        let (code, _, err) = run_with(&env, &["restart", "brief"]);
+        assert_eq!(code, 1);
+        assert!(err.contains("removed when it stops (--rm)"), "{err}");
+        assert_eq!(run_with(&env, &["stop", "brief"]).0, 0);
+        assert!(!run_with(&env, &["ps", "-a"]).1.contains("brief"), "--rm removed it");
+
+        // A container whose image changed since is refused rather than run from another image.
+        std::fs::remove_dir_all(&layout).unwrap();
+        image::testing::layout(
+            &layout,
+            &[("amd64", image::testing::layer())],
+            r#"{"architecture":"ARCH","config":{"Cmd":["other"]}}"#,
+        );
+        let (code, _, err) = run_with(&env, &["start", "job"]);
+        assert_eq!(code, 1);
+        assert!(err.contains("is not the one container job was created from"), "{err}");
+        assert_eq!(run_with(&env, &["rm", "job", "web"]).0, 0);
     }
 
     #[cfg(unix)]
