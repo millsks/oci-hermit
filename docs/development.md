@@ -64,6 +64,25 @@ export OCI_HERMIT_DATA_DIR=$(mktemp -d)
 | `qemu.yml` | Builds the QEMU bundle for all four hosts and checks each with `machine info`. |
 | `kernel.yml` | Builds and boot-tests both kernels, builds the agent, then on every kind of host boots both guests, runs a Debian image (output, exit code, stdin, a terminal), pulls and loads images, measures start times, runs as a standard user without admin rights, and packages the per-host folders that [Getting started](getting-started.md) downloads. |
 | `docs.yml` | Builds this site strictly on pull requests that touch it; publishes it to GitHub Pages from `main` (`dev`) and from releases. |
+| `tag-release.yml` | Run by hand: sets the version, makes sure `CHANGELOG.md` has its section, commits and pushes the tag `vX.Y.Z`. See [Releasing](#releasing). |
+| `release.yml` | Started by a `vX.Y.Z` tag: builds the guests and the four per-host packages from source, boots each one, and publishes the release with its corresponding source and `SHA256SUMS`. Pull requests that change the release build run it without publishing. |
+
+## Releasing
+
+1. Optionally, prepare the release in a pull request: set the version (`Cargo.toml`, including the `hermit-proto`
+   and `hermit-win` pins) and write its `CHANGELOG.md` section by hand, with upgrade notes. Merge it once checks pass.
+2. Run **Tag a release** from the Actions tab on `main` (or `gh workflow run tag-release.yml`), with the version or
+   blank. Blank takes the version prepared in step 1, or raises the last number of the newest release. It refuses to
+   run unless `CI result` passed on `main`'s newest commit.
+3. The workflow runs `packaging/prepare_release.py`, which writes the version into `Cargo.toml`, `Cargo.lock` and the
+   docs' `oci-hermit X.Y.Z (control protocol A.B)` lines, and keeps a hand-written changelog section or has
+   git-cliff write one. It commits any change as `chore(release): vX.Y.Z`, tags it, and pushes both with the release
+   GitHub App's token, which starts `release.yml`.
+4. Releases below 1.0.0 are published as pre-releases. Once one has been tried on a managed Windows machine, make it
+   Latest: `gh release edit vX.Y.Z --prerelease=false --latest`.
+
+The workflow needs the release GitHub App, which the branch ruleset lets push to `main`, with its credentials in this
+repository: the `APP_CLIENT_ID` variable (or `APP_ID` secret) and the `APP_PRIVATE_KEY` secret.
 
 ## The documentation site
 

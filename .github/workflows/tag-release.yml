@@ -1,0 +1,102 @@
+# Prepares a release and tags it: the version, the changelog, the commit and the tag, as statsforge's and pixi-sbom's
+# Release workflows do. The tag starts release.yml, which builds, boots and publishes the packages (a pre-release below
+# 1.0.0). Run it from the Actions tab on `main`, or `gh workflow run tag-release.yml [-f version=X.Y.Z]`.
+#
+# With no version it takes the workspace's version if no release has it yet (a release prepared in a pull request,
+# with its CHANGELOG.md section written by hand, is tagged as it was merged); otherwise it raises the last number of
+# the newest tag. packaging/prepare_release.py does the edits; git-cliff writes a changelog section only when there
+# is none for the version.
+#
+# Prerequisite: the release GitHub App, which the branch ruleset lets push to `main`, with its credentials in this
+# repository as the APP_CLIENT_ID variable (or APP_ID secret) and the APP_PRIVATE_KEY secret. A tag pushed with the
+# workflow's own token would not start release.yml.
+name: Tag a release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, such as 0.4.0. Leave blank for the prepared version, or to raise the last number."
+        type: string
+
+permissions:
+  contents: read
+  checks: read
+  actions: read
+
+concurrency:
+  group: tag-release
+
+jobs:
+  tag:
+    name: Version, changelog, tag
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the tags, to count from the newest release, and the history git-cliff reads
+          persist-credentials: false
+      - name: Require CI to have passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=CI%20result" \
+            --jq '.check_runs | sort_by(.started_at) | last | .conclusion // "missing"')
+          if [ "$result" != success ]; then
+            echo "::error::CI result is $result on the newest commit. Wait for it to pass, then run this again."
+            exit 1
+          fi
+      - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
+        with:
+          locked: true
+          cache: false # a release never uses files left by another run
+          environments: package
+      - id: prepare
+        run: pixi run -e package python -I packaging/prepare_release.py ${VERSION:+"$VERSION"}
+        env:
+          VERSION: ${{ inputs.version }}
+      - name: Refuse an existing tag
+        env:
+          TAG: v${{ steps.prepare.outputs.version }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
+            echo "::error::$TAG exists already."
+            exit 1
+          fi
+      # The branch rule lets only this app push to main. A tag pushed with the workflow's own token wouldn't start
+      # release.yml.
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID || secrets.APP_ID }} # the action accepts either value here
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Commit, tag and push
+        env:
+          TAG: v${{ steps.prepare.outputs.version }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock CHANGELOG.md crates/oci-hermit/src/main.rs docs
+          # A release prepared in a pull request changes nothing here, and is tagged as it was merged.
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): $TAG"
+          fi
+          git tag -a "$TAG" -m "Release $TAG"
+          git push --atomic "https://x-access-token:$APP_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:main "$TAG"
+      - name: Check that the release build started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.prepare.outputs.version }}
+        run: |
+          for _ in $(seq 20); do
+            if gh run list --workflow release.yml --limit 20 --json headBranch --jq '.[].headBranch' | grep -qx "$TAG"; then
+              echo "::notice::$TAG is tagged; release.yml is building it."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::$TAG was pushed, but release.yml didn't start."
+          exit 1
