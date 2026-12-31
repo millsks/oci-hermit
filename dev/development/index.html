@@ -1174,6 +1174,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#releasing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Releasing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-documentation-site" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1447,6 +1458,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#releasing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Releasing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-documentation-site" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1612,8 +1634,32 @@ the commit-msg hook enforces <a href="https://www.conventionalcommits.org/">Conv
 <td><code>docs.yml</code></td>
 <td>Builds this site strictly on pull requests that touch it; publishes it to GitHub Pages from <code>main</code> (<code>dev</code>) and from releases.</td>
 </tr>
+<tr>
+<td><code>tag-release.yml</code></td>
+<td>Run by hand: sets the version, makes sure <code>CHANGELOG.md</code> has its section, commits and pushes the tag <code>vX.Y.Z</code>. See <a href="#releasing">Releasing</a>.</td>
+</tr>
+<tr>
+<td><code>release.yml</code></td>
+<td>Started by a <code>vX.Y.Z</code> tag: builds the guests and the four per-host packages from source, boots each one, and publishes the release with its corresponding source and <code>SHA256SUMS</code>. Pull requests that change the release build run it without publishing.</td>
+</tr>
 </tbody>
 </table>
+<h2 id="releasing">Releasing<a class="headerlink" href="#releasing" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Optionally, prepare the release in a pull request: set the version (<code>Cargo.toml</code>, including the <code>hermit-proto</code>
+   and <code>hermit-win</code> pins) and write its <code>CHANGELOG.md</code> section by hand, with upgrade notes. Merge it once checks pass.</li>
+<li>Run <strong>Tag a release</strong> from the Actions tab on <code>main</code> (or <code>gh workflow run tag-release.yml</code>), with the version or
+   blank. Blank takes the version prepared in step 1, or raises the last number of the newest release. It refuses to
+   run unless <code>CI result</code> passed on <code>main</code>'s newest commit.</li>
+<li>The workflow runs <code>packaging/prepare_release.py</code>, which writes the version into <code>Cargo.toml</code>, <code>Cargo.lock</code> and the
+   docs' <code>oci-hermit X.Y.Z (control protocol A.B)</code> lines, and keeps a hand-written changelog section or has
+   git-cliff write one. It commits any change as <code>chore(release): vX.Y.Z</code>, tags it, and pushes both with the release
+   GitHub App's token, which starts <code>release.yml</code>.</li>
+<li>Releases below 1.0.0 are published as pre-releases. Once one has been tried on a managed Windows machine, make it
+   Latest: <code>gh release edit vX.Y.Z --prerelease=false --latest</code>.</li>
+</ol>
+<p>The workflow needs the release GitHub App, which the branch ruleset lets push to <code>main</code>, with its credentials in this
+repository: the <code>APP_CLIENT_ID</code> variable (or <code>APP_ID</code> secret) and the <code>APP_PRIVATE_KEY</code> secret.</p>
 <h2 id="the-documentation-site">The documentation site<a class="headerlink" href="#the-documentation-site" title="Permanent link">&para;</a></h2>
 <p>The site is <a href="https://www.mkdocs.org">MkDocs</a> with the Material theme, set up as pixi-sbom's is. Pages live in
 <code>docs/</code>; <code>mkdocs.yml</code> holds the navigation. A few repository files are published as pages without copies in <code>docs/</code>

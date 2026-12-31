@@ -1745,13 +1745,13 @@ To see what the network is doing, <code>curl.exe -L -v -o oci-hermit.zip &lt;lin
 </div>
 <p><code>version</code> prints the version and the control protocol the host speaks:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="gp">$ </span>oci-hermit<span class="w"> </span>version
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="go">oci-hermit 0.2.0 (control protocol 1.4)</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="go">oci-hermit 0.3.0 (control protocol 1.8)</span>
 </code></pre></div>
 <p><code>machine info</code> lists both emulators with <code>accel tcg</code>, both guests, the defaults <code>run</code> uses, where images are stored
 and how many there are, and which registry logins it found. Each path says whether it came from a setting or was
 found beside <code>oci-hermit</code>. On a Mac with Apple silicon it looks like this (paths shortened):</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="gp">$ </span>oci-hermit<span class="w"> </span>machine<span class="w"> </span>info
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="go">oci-hermit 0.2.0 (control protocol 1.4)</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="go">oci-hermit 0.3.0 (control protocol 1.8)</span>
 <a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="go">host: macos/aarch64, so images default to linux/arm64</span>
 <a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>
 <a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="go">emulator (QEMU, software CPU only):</span>
