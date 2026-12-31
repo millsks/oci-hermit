@@ -66,6 +66,21 @@ pub enum Command {
     Container(ContainerCommand),
     /// Run a command in a new container
     Run(RunArgs),
+    /// Create a new container without starting it, and print its ID
+    Create(RunArgs),
+    /// Start one or more created or stopped containers, from their image again
+    Start(StartArgs),
+    /// Stop one or more containers, then start them again from their image
+    Restart {
+        /// Seconds to wait for it to stop before killing it
+        #[arg(short = 't', long = "time")]
+        time: Option<u64>,
+        /// Signal to send first, instead of the image's stop signal (SIGTERM by default)
+        #[arg(short, long)]
+        signal: Option<String>,
+        #[arg(required = true)]
+        containers: Vec<String>,
+    },
     /// Run a command in a running container
     Exec(ExecArgs),
     /// Show a container's logs
@@ -169,6 +184,9 @@ impl Command {
             Command::System(_) => "system",
             Command::Container(_) => "container",
             Command::Run(_) => "run",
+            Command::Create(_) => "create",
+            Command::Start(_) => "start",
+            Command::Restart { .. } => "restart",
             Command::Exec(_) => "exec",
             Command::Logs { .. } => "logs",
             Command::Ps { .. } => "ps",
@@ -392,6 +410,19 @@ pub struct RunArgs {
     /// Command and arguments (defaults to the image's entrypoint)
     #[arg(trailing_var_arg = true)]
     pub command: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct StartArgs {
+    /// Attach to its output and exit with its command's code, as `run` does
+    #[arg(short, long)]
+    pub attach: bool,
+    /// Attach and pass this terminal's input on (the container must have been created with -i)
+    #[arg(short, long)]
+    pub interactive: bool,
+    /// Container names or IDs
+    #[arg(required = true)]
+    pub containers: Vec<String>,
 }
 
 #[derive(Debug, Args)]

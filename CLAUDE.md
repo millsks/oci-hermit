@@ -127,6 +127,13 @@ Everything runs through pixi.
   makes the CLI's stdio non-inheritable around the spawn (`hermit_win::stdio_not_inherited`); without it a `-d`
   monitor kept the shell's stdout pipe and `$(oci-hermit run -d …)` never returned (#105). `kernel.yml`'s hosts job
   checks this by reading `run -d`'s output under a timeout.
+- `run` is `create_from_args` (checks the flags, opens or pulls the image, `Ready::new` resolves bundle, guest,
+  layer disks, user and stop signal, then records the container `Created`), `start_ready`/`boot_container` (initramfs,
+  `launch.json`, monitor) and `attach` (a `Mode`: detached or foreground). `create`, `start` and `restart` (#77) are
+  those steps apart. `start` reopens the image by its ID (`reopen_image`: the store, or the path it was created
+  from) and never pulls; an image removed or replaced since is refused. Every start begins from the image: the
+  writable layer is a tmpfs in the new sandbox, so nothing a run changed survives it, by design; lasting files belong
+  in bind mounts (M5). `restart` refuses a running `--rm` container, which its monitor removes on stop.
 - `run` sizes each sandbox from the container's limits (`main::sizing`, #24): a vCPU per CPU `--cpus` starts (1
   without it), and `-m` plus `GUEST_OVERHEAD_MIB` (128) plus twice an initramfs image; without `-m`, `memory_for`.
   The limits themselves go to the agent in `Run` (`hermit_proto::Limits`, 1.7; the host refuses an older agent when
