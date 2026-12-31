@@ -1565,6 +1565,11 @@ nothing out.</p>
 <td>Kept after they stop, until <code>rm</code> (<code>--rm</code> removes them at once), but only as a record and the output: name, image, command, exit code and <code>logs</code>. The files a command changed go with its sandbox.</td>
 </tr>
 <tr>
+<td><code>start</code>, <code>restart</code></td>
+<td>Run the container again with the files its last run changed.</td>
+<td>Run it again from the image: each start gets a fresh, empty writable layer in a new sandbox. Keep what must last in a bind-mounted folder (<code>-v</code>, planned in <a href="https://github.com/millsks/oci-hermit/issues/33">#33</a>). A running <code>--rm</code> container cannot be restarted.</td>
+</tr>
+<tr>
 <td>Building images</td>
 <td><code>build</code></td>
 <td>Not supported; build elsewhere (<a href="https://github.com/millsks/oci-hermit/issues/50">#50</a> discusses it).</td>
