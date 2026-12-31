@@ -457,7 +457,7 @@ fn run(command: &cli::Command, env: &Env, out: &mut impl Write, err: &mut impl W
     }
 }
 
-/// `oci-hermit 0.2.0 (control protocol 1.4)`.
+/// `oci-hermit 0.3.0 (control protocol 1.8)`.
 fn version_line() -> String {
     let (major, minor) = hermit_proto::PROTOCOL_VERSION;
     format!(

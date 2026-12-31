@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/oci-hermit", "crates/hermit-agent", "crates/hermit-proto", "crates/hermit-win"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/millsks/oci-hermit"
@@ -13,7 +13,7 @@ rust-version = "1.89"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-hermit-proto = { path = "crates/hermit-proto", version = "0.2.0" }
+hermit-proto = { path = "crates/hermit-proto", version = "0.3.0" }
 # Reading OCI image layers: gzip and tar, pure Rust.
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 tar = { version = "0.4.46", default-features = false }
@@ -32,7 +32,7 @@ rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"]
 win32job = "2.1"
 # Windows only: the stdio inherit flags, so a detached monitor does not keep the shell's pipes open (#105). The one
 # host-side crate allowed `unsafe`; same windows-sys version tokio already pulls in.
-hermit-win = { path = "crates/hermit-win", version = "0.2.0" }
+hermit-win = { path = "crates/hermit-win", version = "0.3.0" }
 windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
 # Guest agent only (Linux): safe wrappers for mount, sync, reboot, signal masks and waitpid.
 nix = { version = "0.32.0", default-features = false, features = [
