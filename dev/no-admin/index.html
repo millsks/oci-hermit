@@ -1588,8 +1588,8 @@ This page says what it needs from the machine, what CI proves on every change, a
 </ul>
 <p>It installs no driver, service, kernel extension or network adapter, and changes no system setting.</p>
 <h2 id="what-ci-proves">What CI proves<a class="headerlink" href="#what-ci-proves" title="Permanent link">&para;</a></h2>
-<p>Every change runs the <code>hosts</code> job in <code>.github/workflows/kernel.yml</code> on five kinds of host (Windows x64, macOS on
-Apple silicon and Intel, Linux x64 and arm64), each with an x86_64 and an aarch64 guest. After the usual checks, each
+<p>Every change runs the <code>hosts</code> job in <code>.github/workflows/kernel.yml</code> on four kinds of host (Windows x64, macOS on
+Apple silicon, Linux x64 and arm64), each with an x86_64 and an aarch64 guest. After the usual checks, each
 job:</p>
 <ol>
 <li>creates a new account with no admin rights:</li>

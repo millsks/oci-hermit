@@ -1535,7 +1535,7 @@ does, and says so on stderr:</p>
 fallback: oci-hermit runs exactly that platform, or pulls it, or fails.</p>
 <h2 id="what-it-costs">What it costs<a class="headerlink" href="#what-it-costs" title="Permanent link">&para;</a></h2>
 <p>Every guest is emulated, so neither platform runs at native speed. The difference between them depends on the
-host: on the hosts measured, an x86_64 guest boots more slowly than an aarch64 one, except on Intel Macs. See
+host: on the hosts measured, an x86_64 guest boots more slowly than an aarch64 one. See
 <a href="../../performance/">Performance and limits</a>.</p>
 <h2 id="test-the-platform-you-ship">Test the platform you ship<a class="headerlink" href="#test-the-platform-you-ship" title="Permanent link">&para;</a></h2>
 <p>If production runs on amd64 servers, test with <code>--platform linux/amd64</code>, even on an arm64 laptop: an image's variants

@@ -1661,10 +1661,6 @@ silicon.</p>
 <td><code>oci-hermit-&lt;version&gt;-osx-arm64.tar.gz</code></td>
 </tr>
 <tr>
-<td>macOS, Intel</td>
-<td><code>oci-hermit-&lt;version&gt;-osx-64.tar.gz</code></td>
-</tr>
-<tr>
 <td>Linux, x86-64</td>
 <td><code>oci-hermit-&lt;version&gt;-linux-64.tar.gz</code></td>
 </tr>
@@ -1674,6 +1670,7 @@ silicon.</p>
 </tr>
 </tbody>
 </table>
+<p>Intel Macs are not supported: Apple stops shipping macOS for them after macOS 26.</p>
 <p>Each release starts as a pre-release. Once it has been tried on a managed Windows machine on a private network, it
 becomes the <strong>Latest</strong> release; take that one unless you want to try the newest. The binaries are not signed yet
 (<a href="https://github.com/millsks/oci-hermit/issues/39">#39</a>), so Windows and macOS warn the first time; see <a href="#if-it-will-not-start">If it will not start</a>.</p>
@@ -1695,7 +1692,7 @@ right-click the <code>.zip</code> and choose <strong>Extract All</strong>; on ma
 </code></pre></div>
 </div>
 <div class="tabbed-block">
-<p>Use <code>osx-arm64</code> on Apple silicon and <code>osx-64</code> on an Intel Mac:</p>
+<p>Use <code>osx-arm64</code> (Apple silicon; Intel Macs are not supported):</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nv">tag</span><span class="o">=</span><span class="k">$(</span>gh<span class="w"> </span>release<span class="w"> </span>list<span class="w"> </span>-R<span class="w"> </span>millsks/oci-hermit<span class="w"> </span>-L<span class="w"> </span><span class="m">1</span><span class="w"> </span>--json<span class="w"> </span>tagName<span class="w"> </span>-q<span class="w"> </span><span class="s1">'.[0].tagName'</span><span class="k">)</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>gh<span class="w"> </span>release<span class="w"> </span>download<span class="w"> </span><span class="s2">"</span><span class="nv">$tag</span><span class="s2">"</span><span class="w"> </span>-R<span class="w"> </span>millsks/oci-hermit<span class="w"> </span>-p<span class="w"> </span><span class="s1">'*-osx-arm64.tar.gz'</span><span class="w"> </span>-p<span class="w"> </span>SHA256SUMS
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>shasum<span class="w"> </span>-a<span class="w"> </span><span class="m">256</span><span class="w"> </span>--ignore-missing<span class="w"> </span>-c<span class="w"> </span>SHA256SUMS
@@ -1960,7 +1957,7 @@ allowed first, and see <a href="../no-admin/">Running without admin rights</a> f
 <p>Every successful CI run on <code>main</code> also publishes the same folder for each host, built from that commit. GitHub
 keeps these for 14 days, and only signed-in GitHub users can download them. With <code>gh</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a><span class="nv">run</span><span class="o">=</span><span class="k">$(</span>gh<span class="w"> </span>run<span class="w"> </span>list<span class="w"> </span>-R<span class="w"> </span>millsks/oci-hermit<span class="w"> </span>-w<span class="w"> </span>kernel.yml<span class="w"> </span>-b<span class="w"> </span>main<span class="w"> </span>-s<span class="w"> </span>success<span class="w"> </span>-L<span class="w"> </span><span class="m">1</span><span class="w"> </span>--json<span class="w"> </span>databaseId<span class="w"> </span>-q<span class="w"> </span><span class="s1">'.[0].databaseId'</span><span class="k">)</span>
-<a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a>gh<span class="w"> </span>run<span class="w"> </span>download<span class="w"> </span><span class="s2">"</span><span class="nv">$run</span><span class="s2">"</span><span class="w"> </span>-R<span class="w"> </span>millsks/oci-hermit<span class="w"> </span>-n<span class="w"> </span>oci-hermit-osx-arm64<span class="w">   </span><span class="c1"># or -win-64, -osx-64, -linux-64, -linux-aarch64</span>
+<a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a>gh<span class="w"> </span>run<span class="w"> </span>download<span class="w"> </span><span class="s2">"</span><span class="nv">$run</span><span class="s2">"</span><span class="w"> </span>-R<span class="w"> </span>millsks/oci-hermit<span class="w"> </span>-n<span class="w"> </span>oci-hermit-osx-arm64<span class="w">   </span><span class="c1"># or -win-64, -linux-64, -linux-aarch64</span>
 </code></pre></div>
 <p>On Windows this leaves the <code>oci-hermit</code> folder; elsewhere it leaves <code>oci-hermit-&lt;host&gt;.tar.gz</code> to unpack. In a
 browser: the <a href="https://github.com/millsks/oci-hermit/actions/workflows/kernel.yml?query=branch%3Amain+is%3Asuccess">Guest kernel workflow</a>,

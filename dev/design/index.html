@@ -1687,7 +1687,7 @@
 <tbody>
 <tr>
 <td>Host platforms</td>
-<td>Linux, Windows, macOS (x86-64 and arm64 hosts)</td>
+<td>Linux (x86-64, arm64), Windows (x86-64), macOS on Apple silicon (Intel Macs are not supported)</td>
 </tr>
 <tr>
 <td>Privileges</td>
@@ -2062,31 +2062,12 @@ on stderr:</p>
 <td>0.03s</td>
 <td>3.61s</td>
 </tr>
-<tr>
-<td>GitHub <code>macos-15-intel</code> (macOS 15, Intel)</td>
-<td>aarch64</td>
-<td>0.96s</td>
-<td>4.91s</td>
-<td>0.24s</td>
-<td>0.06s</td>
-<td>6.17s</td>
-</tr>
-<tr>
-<td>GitHub <code>macos-15-intel</code> (macOS 15, Intel)</td>
-<td>x86_64</td>
-<td>0.61s</td>
-<td>3.32s</td>
-<td>0.19s</td>
-<td>0.04s</td>
-<td>4.17s</td>
-</tr>
 </tbody>
 </table>
 <p>The CI rows come from the <code>hosts</code> job in <code>kernel.yml</code>, which records the same three runs in every job summary.
-Hosted runners are small shared VMs (3 or 4 vCPUs), so they are slower and noisier than a laptop; the Intel macOS
-runner varied most, from 5.3s to 7.4s for the aarch64 guest.</p>
-<p>Boot dominates everywhere, and a sandbox is ready in 1 to 6 seconds. An x86_64 guest boots more slowly than an
-aarch64 one on every host except the Intel Mac, where the order flips. These runs are from a file, so the image is copied into the initramfs and prepare grows with its size; a stored
+Hosted runners are small shared VMs (3 or 4 vCPUs), so they are slower and noisier than a laptop.</p>
+<p>Boot dominates everywhere, and a sandbox is ready in 1 to 5 seconds. An x86_64 guest boots more slowly than an
+aarch64 one on every host. These runs are from a file, so the image is copied into the initramfs and prepare grows with its size; a stored
 image runs from its EROFS layer disks (<a href="https://github.com/millsks/oci-hermit/issues/16">#16</a>, <a href="https://github.com/millsks/oci-hermit/issues/17">#17</a>) instead.</p>
 <h2 id="prior-art">Prior art<a class="headerlink" href="#prior-art" title="Permanent link">&para;</a></h2>
 <p>No existing tool combines rootless, no-hypervisor, cross-platform and a Docker-style UX.</p>

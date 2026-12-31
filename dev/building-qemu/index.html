@@ -1519,8 +1519,8 @@ keys, so the bundle is rebuilt.</p>
 <td>conda-forge, via <code>pixi run -e qemu-build</code></td>
 </tr>
 <tr>
-<td>osx-arm64, osx-64</td>
-<td>GitHub-hosted macOS runners</td>
+<td>osx-arm64</td>
+<td>GitHub-hosted Apple silicon macOS runner</td>
 <td>conda-forge, via <code>pixi run -e qemu-build</code></td>
 </tr>
 <tr>
@@ -1530,7 +1530,7 @@ keys, so the bundle is rebuilt.</p>
 </tr>
 </tbody>
 </table>
-<p><code>.github/workflows/qemu.yml</code> builds all five, checks each with <code>oci-hermit machine info</code>, and uploads them as
+<p><code>.github/workflows/qemu.yml</code> builds all four, checks each with <code>oci-hermit machine info</code>, and uploads them as
 artifacts. Release packaging and signing come later (<a href="https://github.com/millsks/oci-hermit/issues/39">#39</a>, <a href="https://github.com/millsks/oci-hermit/issues/40">#40</a>, <a href="https://github.com/millsks/oci-hermit/issues/41">#41</a>).</p>
 <h2 id="bundle-layout">Bundle layout<a class="headerlink" href="#bundle-layout" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>bin/qemu-system-x86_64[.exe]
